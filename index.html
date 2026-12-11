@@ -106,14 +106,18 @@
                         📄 Soma Katiba (PDF)
                     </a>
 
-                    <!-- Vidhibiti vya Admin pekee: Upload / Update PDF -->
-                    <div id="adminKatibaControls" style="display: none; gap: 6px; align-items: center;">
-                        <input type="file" id="katibaFileInput" accept="application/pdf,.pdf" style="font-size: 12px; max-width: 210px;">
-                        <button type="button" id="uploadKatibaBtn"
-                                style="background-color: #059669; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 13px;">
-                            ⬆️ Upload / Update Katiba
-                        </button>
-                    </div>
+<!-- Vidhibiti vya Admin pekee: Upload / Update / Delete PDF -->
+<div id="adminKatibaControls" style="display: none; gap: 6px; align-items: center; flex-wrap: wrap;">
+    <input type="file" id="katibaFileInput" accept="application/pdf,.pdf" style="font-size: 12px; max-width: 210px;">
+    <button type="button" id="uploadKatibaBtn"
+            style="background-color: #059669; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 13px;">
+        ⬆️ Upload / Update Katiba
+    </button>
+    <button type="button" id="deleteKatibaBtn"
+            style="background-color: #DC2626; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 13px;">
+        🗑️ Delete Katiba
+    </button>
+</div>
                 </div>
             </div>
 
