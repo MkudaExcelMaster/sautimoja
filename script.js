@@ -1,4 +1,4 @@
-// CND ya Supabase lazima iwe kwenye index.html au uimport Supabase client
+// CDN ya Supabase lazima iwe kwenye index.html au uimport Supabase client
 const SUPABASE_URL = "https://nkdvoqbbzgjdkvvccbej.supabase.co";
 const SUPABASE_KEY = "sb_publishable__6o1FK6fIdXD9st9G8QJ9w_ZLqH6lxC";
 
@@ -7,6 +7,7 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const membersContainer = document.getElementById("membersContainer");
 let membersData = {};
+let currentUser = null;
 
 /* =====================================
    FORMAT NUMBER
@@ -21,10 +22,11 @@ function formatNumber(value) {
 async function loadMembersFromSupabase() {
     try {
         console.log("Inapakua data kutoka Supabase...");
-        
+
         const { data, error } = await db
             .from("members")
-            .select("*");
+            .select("*")
+            .order("id", { ascending: true });
 
         if (error) {
             throw error;
@@ -84,12 +86,12 @@ function createMembersCards() {
         card.className = "member-card";
         card.setAttribute("data-member", memberId);
 
-        const imageSrc = data.photo 
-            ? data.photo 
+        const imageSrc = data.photo
+            ? data.photo
             : "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100' viewBox='0 0 24 24' fill='%23ccc'><path d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z'/></svg>";
 
-        const formattedJoinDate = data.joinDate ? String(data.joinDate).split('T')[0] : '';
-        const formattedBirthDate = data.birthDate ? String(data.birthDate).split('T')[0] : '';
+        const formattedJoinDate = data.joinDate ? String(data.joinDate).split("T")[0] : "";
+        const formattedBirthDate = data.birthDate ? String(data.birthDate).split("T")[0] : "";
 
         card.innerHTML = `
             <div class="member-header">
@@ -98,8 +100,8 @@ function createMembersCards() {
                 </div>
                 <div class="member-info">
                     <h2>Mwanakikundi ${memberId}</h2>
-                    <input type="text" class="member-name" placeholder="Jina la Mwanachama" value="${data.name || ''}">
-                    <input type="text" class="member-phone" placeholder="Namba ya Simu" value="${data.phone || ''}">
+                    <input type="text" class="member-name" placeholder="Jina la Mwanachama" value="${data.name || ""}">
+                    <input type="text" class="member-phone" placeholder="Namba ya Simu" value="${data.phone || ""}">
                     <div style="display: flex; gap: 5px;">
                         <select class="member-gender" style="flex: 1;">
                             <option value="">Chagua Jinsia</option>
@@ -110,7 +112,7 @@ function createMembersCards() {
                     </div>
                     <div style="display: flex; gap: 5px; margin-top: 5px;">
                         <input type="date" class="member-birthdate" placeholder="Tarehe ya Kuzaliwa" value="${formattedBirthDate}" style="flex: 1;" title="Tarehe ya Kuzaliwa">
-                        <input type="text" class="member-mrithi" placeholder="Jina la Mrithi" value="${data.mrithi || ''}" style="flex: 1;" title="Jina la Mrithi">
+                        <input type="text" class="member-mrithi" placeholder="Jina la Mrithi" value="${data.mrithi || ""}" style="flex: 1;" title="Jina la Mrithi">
                     </div>
                     <input type="file" class="member-photo-input" accept="image/*" style="margin-top:5px;">
                 </div>
@@ -145,7 +147,25 @@ function createMembersCards() {
                         <div><label>Mkopo Jamii Mpya (+)</label><input type="number" class="mkopoJamii" value="0"></div>
                         <div><label>Jamii Inayolipwa Leo (+)</label><input type="number" class="jamiiLipwa" value="0"></div>
                     </div>
-                    <button class="save-member" style="background-color: #10B981; color: white; border: none; padding: 8px 12px; cursor: pointer; border-radius: 4px; margin-top: 10px; width: 100%;">💾 Funga & Hifadhi Supabase</button>
+
+                    <button class="save-member" style="background-color: #10B981; color: white; border: none; padding: 8px 12px; cursor: pointer; border-radius: 4px; margin-top: 10px; width: 100%;">
+                        💾 Funga & Hifadhi Supabase
+                    </button>
+
+                    <div class="loan-reset-actions" style="display: flex; gap: 6px; margin-top: 6px;">
+                        <button
+                            class="reset-loan-btn"
+                            data-loan-type="shares"
+                            style="flex: 1; background-color: #F59E0B; color: white; border: none; padding: 8px 10px; cursor: pointer; border-radius: 4px; font-size: 13px;">
+                            🔄 Reset Mkopo Hisa
+                        </button>
+                        <button
+                            class="reset-loan-btn"
+                            data-loan-type="community"
+                            style="flex: 1; background-color: #EF4444; color: white; border: none; padding: 8px 10px; cursor: pointer; border-radius: 4px; font-size: 13px;">
+                            🔄 Reset Mkopo Jamii
+                        </button>
+                    </div>
                 </div>
             </div>`;
 
@@ -180,8 +200,119 @@ membersContainer.addEventListener("click", (event) => {
         const card = event.target.closest(".member-card");
         const memberId = card.getAttribute("data-member");
         processTodayData(memberId);
+    } else if (event.target.closest(".reset-loan-btn")) {
+        const btn = event.target.closest(".reset-loan-btn");
+        const card = btn.closest(".member-card");
+        const memberId = card.getAttribute("data-member");
+        const loanType = btn.getAttribute("data-loan-type");
+        resetMemberLoan(memberId, loanType);
     }
 });
+
+/* =====================================
+   RESET MKOPO HISA AU JAMII (ADMIN PEKEE)
+===================================== */
+async function resetMemberLoan(memberId, loanType) {
+    if (!currentUser || currentUser.role !== "admin") {
+        alert("Kitendo hiki kinaruhusiwa kwa Admin pekee!");
+        return;
+    }
+
+    if (loanType !== "shares" && loanType !== "community") {
+        console.warn("Aina ya mkopo haijatambuliwa:", loanType);
+        return;
+    }
+
+    const card = document.querySelector(`[data-member="${memberId}"]`);
+    if (!card) return;
+
+    const existing = membersData[memberId] || {};
+    const rawId = String(parseInt(memberId, 10));
+    const memberName = existing.name || `Mwanakikundi ${memberId}`;
+    const isShares = loanType === "shares";
+    const loanLabel = isShares ? "Mkopo Hisa" : "Mkopo Jamii";
+
+    const currentLoan = isShares
+        ? (existing.mkopoHisa || 0) + Number(card.querySelector(".mkopoHisa")?.value || 0)
+        : (existing.mkopoJamii || 0) + Number(card.querySelector(".mkopoJamii")?.value || 0);
+
+    const currentPaid = isShares
+        ? (existing.hisaLipwa || 0) + Number(card.querySelector(".hisaLipwa")?.value || 0)
+        : (existing.jamiiLipwa || 0) + Number(card.querySelector(".jamiiLipwa")?.value || 0);
+
+    const currentDebt = currentLoan - currentPaid;
+
+    if (currentDebt > 0) {
+        const okWithDebt = confirm(
+            `ONYO: ${loanLabel} wa ${memberName} (${memberId}) bado una deni la ${formatNumber(currentDebt)}.\n\n` +
+            `Una uhakika unataka ku-reset ${loanLabel} na kuanza upya?`
+        );
+        if (!okWithDebt) return;
+    } else {
+        const okClean = confirm(
+            `Thibitisha ku-reset ${loanLabel} wa ${memberName} (${memberId}) ili aanze upya na taarifa mpya?`
+        );
+        if (!okClean) return;
+    }
+
+    const nextMkopoHisa = isShares ? 0 : (existing.mkopoHisa || 0);
+    const nextHisaLipwa = isShares ? 0 : (existing.hisaLipwa || 0);
+    const nextMkopoJamii = !isShares ? 0 : (existing.mkopoJamii || 0);
+    const nextJamiiLipwa = !isShares ? 0 : (existing.jamiiLipwa || 0);
+
+    const rawDob = card.querySelector(".member-birthdate")?.value;
+    const dob = rawDob ? rawDob : (existing.birthDate || null);
+
+    try {
+        const { error } = await db
+            .from("members")
+            .upsert([{
+                id: rawId,
+                name: card.querySelector(".member-name")?.value ?? existing.name ?? "",
+                phone: card.querySelector(".member-phone")?.value ?? existing.phone ?? "",
+                gender: card.querySelector(".member-gender")?.value ?? existing.gender ?? "",
+                dob,
+                guardian: card.querySelector(".member-mrithi")?.value ?? existing.mrithi ?? "",
+                photo_url: existing.photo || "",
+                hisa_anzia: existing.hisaAnzia || 0,
+                afya_leo: existing.afya || 0,
+                jamii_leo: existing.jamii || 0,
+                faini_1: existing.faini1 || 0,
+                faini_2: existing.faini2 || 0,
+                faini_3: existing.faini3 || 0,
+                mkopo_hisa_mpya: nextMkopoHisa,
+                hisa_inayolipwa_leo: nextHisaLipwa,
+                mkopo_jamii_mpya: nextMkopoJamii,
+                jamii_inayolipwa_leo: nextJamiiLipwa,
+                updated_at: new Date().toISOString()
+            }]);
+
+        if (error) throw error;
+
+        membersData[memberId] = {
+            ...existing,
+            mkopoHisa: nextMkopoHisa,
+            hisaLipwa: nextHisaLipwa,
+            mkopoJamii: nextMkopoJamii,
+            jamiiLipwa: nextJamiiLipwa
+        };
+
+        if (isShares) {
+            card.querySelector(".mkopoHisa").value = 0;
+            card.querySelector(".hisaLipwa").value = 0;
+        } else {
+            card.querySelector(".mkopoJamii").value = 0;
+            card.querySelector(".jamiiLipwa").value = 0;
+        }
+
+        calculateMember(card);
+        updateDashboard();
+
+        alert(`${loanLabel} wa ${memberName} (${memberId}) ume-reset na kuanza upya kikamilifu!`);
+    } catch (err) {
+        alert(`Hitilafu wakati wa ku-reset ${loanLabel}: ` + err.message);
+    }
+}
 
 /* =====================================
    SAVE BASIC INFO TO SUPABASE
@@ -191,10 +322,12 @@ async function saveBasicInfo(card) {
     const rawId = String(parseInt(memberId, 10));
     if (!membersData[memberId]) membersData[memberId] = {};
 
+    const existing = membersData[memberId];
+
     membersData[memberId].name = card.querySelector(".member-name").value;
     membersData[memberId].phone = card.querySelector(".member-phone").value;
     membersData[memberId].gender = card.querySelector(".member-gender").value;
-    
+
     const dobValue = card.querySelector(".member-birthdate").value;
     membersData[memberId].birthDate = dobValue;
     membersData[memberId].mrithi = card.querySelector(".member-mrithi").value;
@@ -207,7 +340,19 @@ async function saveBasicInfo(card) {
             phone: membersData[memberId].phone,
             gender: membersData[memberId].gender,
             dob: dobValue ? dobValue : null,
-            guardian: membersData[memberId].mrithi
+            guardian: membersData[memberId].mrithi,
+            photo_url: existing.photo || "",
+            hisa_anzia: existing.hisaAnzia || 0,
+            afya_leo: existing.afya || 0,
+            jamii_leo: existing.jamii || 0,
+            faini_1: existing.faini1 || 0,
+            faini_2: existing.faini2 || 0,
+            faini_3: existing.faini3 || 0,
+            mkopo_hisa_mpya: existing.mkopoHisa || 0,
+            hisa_inayolipwa_leo: existing.hisaLipwa || 0,
+            mkopo_jamii_mpya: existing.mkopoJamii || 0,
+            jamii_inayolipwa_leo: existing.jamiiLipwa || 0,
+            updated_at: new Date().toISOString()
         }]);
 
     if (error) {
@@ -240,7 +385,6 @@ async function processTodayData(memberId) {
     const leoMkopoJamii = Number(card.querySelector(".mkopoJamii")?.value || 0);
     const leoJamiiLipwa = Number(card.querySelector(".jamiiLipwa")?.value || 0);
 
-    // Kujumlisha data za leo kwenye jumla ya kudumu (Akumulative)
     const updatedDataLocal = {
         hisaAnzia: (existing.hisaAnzia || 0) + leoHisa,
         afya: (existing.afya || 0) + leoAfya,
@@ -264,7 +408,7 @@ async function processTodayData(memberId) {
         dob: dobValue ? dobValue : null,
         guardian: card.querySelector(".member-mrithi").value,
         photo_url: existing.photo || "",
-        
+
         hisa_anzia: updatedDataLocal.hisaAnzia,
         afya_leo: updatedDataLocal.afya,
         jamii_leo: updatedDataLocal.jamii,
@@ -295,7 +439,6 @@ async function processTodayData(memberId) {
         mrithi: payloadSupabase.guardian
     };
 
-    // Weka Input Fields zote kuwa 0 baada ya Kuhifadhi
     card.querySelector(".hisaAnzia").value = membersData[memberId].hisaAnzia;
     card.querySelector(".hisaWiki").value = 0;
     card.querySelector(".afya").value = 0;
@@ -332,12 +475,11 @@ function calculateMember(card) {
     const leoMkopoJamii = Number(card.querySelector(".mkopoJamii")?.value || 0);
     const leoJamiiLipwa = Number(card.querySelector(".jamiiLipwa")?.value || 0);
 
-    // Kuchukua data za hifadhi + data zilizoingizwa hivi karibuni kwenya inputs
     const totalShares = (mData.hisaAnzia || 0) + leoHisaWiki;
     const totalHealth = (mData.afya || 0) + leoAfya;
     const totalCommunity = (mData.jamii || 0) + leoJamii;
     const totalFines = (mData.faini1 || 0) + (mData.faini2 || 0) + (mData.faini3 || 0) + leoF1 + leoF2 + leoF3;
-    
+
     const mkopoHisaVal = (mData.mkopoHisa || 0) + leoMkopoHisa;
     const hisaLipwaVal = (mData.hisaLipwa || 0) + leoHisaLipwa;
     const mkopoJamiiVal = (mData.mkopoJamii || 0) + leoMkopoJamii;
@@ -345,7 +487,7 @@ function calculateMember(card) {
 
     const debtShares = mkopoHisaVal - hisaLipwaVal;
     const debtCommunity = mkopoJamiiVal - jamiiLipwaVal;
-    
+
     const totalLoans = mkopoHisaVal + mkopoJamiiVal;
     const totalPaid = hisaLipwaVal + jamiiLipwaVal;
     const totalDebt = debtShares + debtCommunity;
@@ -387,13 +529,13 @@ function updateDashboard() {
         const leoHisaLipwa = card ? Number(card.querySelector(".hisaLipwa")?.value || 0) : 0;
         const leoMkopoJamii = card ? Number(card.querySelector(".mkopoJamii")?.value || 0) : 0;
         const leoJamiiLipwa = card ? Number(card.querySelector(".jamiiLipwa")?.value || 0) : 0;
-        
+
         rawShares += (mData.hisaAnzia || 0) + leoHisaWiki;
         health += (mData.afya || 0) + leoAfya;
         rawCommunity += (mData.jamii || 0) + leoJamii;
-        
+
         fines += (mData.faini1 || 0) + (mData.faini2 || 0) + (mData.faini3 || 0) + leoF1 + leoF2 + leoF3;
-                 
+
         loanShares += (mData.mkopoHisa || 0) + leoMkopoHisa;
         sharesPaid += (mData.hisaLipwa || 0) + leoHisaLipwa;
         loanCommunity += (mData.mkopoJamii || 0) + leoMkopoJamii;
@@ -418,15 +560,15 @@ function updateDashboard() {
     setDash("totalHealth", health);
     setDash("totalCommunity", activeCommunity);
     setDash("totalFines", fines);
-    
+
     setDash("totalLoanShares", loanShares);
     setDash("totalSharesPaid", sharesPaid);
     setDash("totalSharesBalance", sharesBalance);
-    
+
     setDash("totalLoanCommunity", loanCommunity);
     setDash("totalCommunityPaid", communityPaid);
     setDash("totalCommunityBalance", communityBalance);
-    
+
     setDash("totalLoans", totalLoans);
     setDash("totalPaidLoans", totalPaid);
     setDash("totalDebt", totalDebt);
@@ -436,15 +578,40 @@ function savePhoto(event, memberId) {
     const file = event.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = async function(e) {
+    reader.onload = async function (e) {
         if (!membersData[memberId]) membersData[memberId] = {};
+        const existing = membersData[memberId];
         const photoData = e.target.result;
         membersData[memberId].photo = photoData;
-        
-        document.getElementById(`photo-${memberId}`).src = photoData;
+
+        const photoEl = document.getElementById(`photo-${memberId}`);
+        if (photoEl) photoEl.src = photoData;
 
         const rawId = String(parseInt(memberId, 10));
-        await db.from("members").upsert([{ id: rawId, photo_url: photoData }]);
+        const { error } = await db.from("members").upsert([{
+            id: rawId,
+            name: existing.name || "",
+            phone: existing.phone || "",
+            gender: existing.gender || "",
+            dob: existing.birthDate || null,
+            guardian: existing.mrithi || "",
+            photo_url: photoData,
+            hisa_anzia: existing.hisaAnzia || 0,
+            afya_leo: existing.afya || 0,
+            jamii_leo: existing.jamii || 0,
+            faini_1: existing.faini1 || 0,
+            faini_2: existing.faini2 || 0,
+            faini_3: existing.faini3 || 0,
+            mkopo_hisa_mpya: existing.mkopoHisa || 0,
+            hisa_inayolipwa_leo: existing.hisaLipwa || 0,
+            mkopo_jamii_mpya: existing.mkopoJamii || 0,
+            jamii_inayolipwa_leo: existing.jamiiLipwa || 0,
+            updated_at: new Date().toISOString()
+        }]);
+
+        if (error) {
+            console.error("Photo Save Error:", error.message);
+        }
     };
     reader.readAsDataURL(file);
 }
@@ -461,7 +628,7 @@ function searchMember() {
         const id = card.getAttribute("data-member") ? card.getAttribute("data-member").toLowerCase() : "";
         const nameInput = card.querySelector(".member-name");
         const name = nameInput ? nameInput.value.toLowerCase() : "";
-        
+
         card.style.display = id.includes(search) || name.includes(search) ? "block" : "none";
     });
 }
@@ -477,13 +644,14 @@ function initializeApp() {
     });
 
     updateDashboard();
+    if (currentUser) {
+        applyRolePermissions();
+    }
 }
 
 /* =====================================
    MFUMO WA LOGIN NA UTAMBULISHO (ROLES)
 ===================================== */
-currentUser = null;
-
 async function handleLogin() {
     const inputUser = document.getElementById("loginUsername").value.trim();
     const inputPass = document.getElementById("loginPassword").value.trim();
@@ -494,7 +662,7 @@ async function handleLogin() {
     }
 
     try {
-        const { data, error } = await db.rpc('check_member_login', {
+        const { data, error } = await db.rpc("check_member_login", {
             user_input: inputUser,
             user_pass: inputPass
         });
@@ -509,7 +677,7 @@ async function handleLogin() {
         currentUser = user;
         document.getElementById("loginSection").style.display = "none";
         document.getElementById("appSection").style.display = "block";
-        document.getElementById("currentUserInfo").textContent = `Umeingia kama: ${user.name || 'Mwanakikundi'} (${user.role === 'admin' ? 'ADMIN' : 'MEMBER'})`;
+        document.getElementById("currentUserInfo").textContent = `Umeingia kama: ${user.name || "Mwanakikundi"} (${user.role === "admin" ? "ADMIN" : "MEMBER"})`;
 
         await loadMembersFromSupabase();
         applyRolePermissions();
@@ -528,7 +696,11 @@ function applyRolePermissions() {
         if (dashboardSection) dashboardSection.style.display = "none";
 
         document.querySelectorAll(".controls-container button").forEach(btn => btn.style.display = "none");
-        
+        document.querySelectorAll(".reset-loan-btn").forEach(btn => {
+            btn.style.display = "none";
+            btn.disabled = true;
+        });
+
         if (searchInput) {
             searchInput.value = "";
             searchInput.disabled = true;
@@ -540,13 +712,13 @@ function applyRolePermissions() {
 
         document.querySelectorAll(".member-card").forEach(card => {
             const cardId = card.getAttribute("data-member");
-            
+
             if (cardId === formattedIdWithZeros || cardId === rawIdString) {
                 card.style.display = "block";
                 card.querySelectorAll("input, select, textarea, button").forEach(element => {
                     element.disabled = true;
                 });
-                
+
                 calculateMember(card);
             } else {
                 card.style.display = "none";
@@ -563,12 +735,17 @@ function applyRolePermissions() {
         document.querySelectorAll(".member-card").forEach(card => {
             card.style.display = "block";
             card.querySelectorAll("input, select, textarea, button").forEach(element => element.disabled = false);
-            
+
             calculateMember(card);
         });
 
+        document.querySelectorAll(".reset-loan-btn").forEach(btn => {
+            btn.style.display = "inline-block";
+            btn.disabled = false;
+        });
+
         document.querySelectorAll(".controls-container button").forEach(btn => btn.style.display = "inline-block");
-        
+
         updateDashboard();
     }
 }
@@ -585,22 +762,13 @@ function handleLogout() {
 async function saveAllData() {
     try {
         const cards = document.querySelectorAll(".member-card");
-        let saveCount = 0;
+        const updates = [];
 
         for (const card of cards) {
             const memberId = card.getAttribute("data-member");
             if (!memberId) continue;
 
             const existing = membersData[memberId] || {};
-
-            const name = card.querySelector(".member-name")?.value || existing.name || "";
-            const phone = card.querySelector(".member-phone")?.value || existing.phone || "";
-            const gender = card.querySelector(".member-gender")?.value || existing.gender || "";
-            let dob = card.querySelector(".member-birthdate")?.value || existing.birthDate || null;
-            if (dob === "") dob = null;
-
-            const guardian = card.querySelector(".member-mrithi")?.value || existing.mrithi || "";
-            const photoUrl = card.querySelector(`#photo-${memberId}`)?.src || existing.photo || "";
 
             const leoHisa = Number(card.querySelector(".hisaWiki")?.value || 0);
             const leoAfya = Number(card.querySelector(".afya")?.value || 0);
@@ -612,6 +780,29 @@ async function saveAllData() {
             const leoHisaLipwa = Number(card.querySelector(".hisaLipwa")?.value || 0);
             const leoMkopoJamii = Number(card.querySelector(".mkopoJamii")?.value || 0);
             const leoJamiiLipwa = Number(card.querySelector(".jamiiLipwa")?.value || 0);
+
+            const hasFinancialInput =
+                leoHisa !== 0 || leoAfya !== 0 || leoJamii !== 0 ||
+                leoF1 !== 0 || leoF2 !== 0 || leoF3 !== 0 ||
+                leoMkopoHisa !== 0 || leoHisaLipwa !== 0 ||
+                leoMkopoJamii !== 0 || leoJamiiLipwa !== 0;
+
+            const name = card.querySelector(".member-name")?.value ?? existing.name ?? "";
+            const phone = card.querySelector(".member-phone")?.value ?? existing.phone ?? "";
+            const gender = card.querySelector(".member-gender")?.value ?? existing.gender ?? "";
+            const rawDob = card.querySelector(".member-birthdate")?.value;
+            const dob = rawDob ? rawDob : (existing.birthDate || null);
+            const guardian = card.querySelector(".member-mrithi")?.value ?? existing.mrithi ?? "";
+            const photoUrl = existing.photo || "";
+
+            const hasProfileChange =
+                name !== (existing.name || "") ||
+                phone !== (existing.phone || "") ||
+                gender !== (existing.gender || "") ||
+                (dob || "") !== (existing.birthDate || "") ||
+                guardian !== (existing.mrithi || "");
+
+            if (!hasFinancialInput && !hasProfileChange) continue;
 
             const updatedDataLocal = {
                 hisaAnzia: (existing.hisaAnzia || 0) + leoHisa,
@@ -626,7 +817,7 @@ async function saveAllData() {
                 jamiiLipwa: (existing.jamiiLipwa || 0) + leoJamiiLipwa
             };
 
-            const { error } = await db.from("members").upsert({
+            updates.push({
                 id: parseInt(memberId, 10),
                 name,
                 phone,
@@ -646,11 +837,17 @@ async function saveAllData() {
                 jamii_inayolipwa_leo: updatedDataLocal.jamiiLipwa,
                 updated_at: new Date().toISOString()
             });
-
-            if (!error) saveCount++;
         }
 
-        alert(`Imefanikiwa kuokoa data zote za wanakikundi ${saveCount} kwenye Supabase!`);
+        if (updates.length === 0) {
+            alert("Hakuna mabadiliko mapya ya kuhifadhi.");
+            return;
+        }
+
+        const { error } = await db.from("members").upsert(updates);
+        if (error) throw error;
+
+        alert(`Imefanikiwa kuokoa data zote za wanakikundi ${updates.length} kwenye Supabase!`);
         await loadMembersFromSupabase();
     } catch (err) {
         alert("Hitilafu wakati wa kuhifadhi data: " + err.message);
