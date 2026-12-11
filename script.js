@@ -996,7 +996,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (uploadBtn) {
         uploadBtn.addEventListener("click", handleUploadOrUpdateKatiba);
     }
-}
+});
 
 /* =====================================
    EXPORT EXCEL (EXPORT DATA ZOTE EXCEL)
