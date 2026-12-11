@@ -222,12 +222,73 @@ async function handleUploadOrUpdateKatiba() {
     }
 }
 
+async function handleDeleteKatiba() {
+    if (!currentUser || currentUser.role !== "admin") {
+        alert("Kufuta Katiba kunaruhusiwa kwa Admin pekee!");
+        return;
+    }
+
+    if (!currentKatibaDoc || !currentKatibaDoc.file_url) {
+        alert("Hakuna Katiba iliyopakiwa ya kufuta.");
+        return;
+    }
+
+    const confirmed = confirm(
+        `Una uhakika unataka kufuta Katiba (${currentKatibaDoc.file_name || "Katiba.pdf"})?\n\n` +
+        `Hatua hii itaiondoa Katiba kwa wanachama wote.`
+    );
+    if (!confirmed) return;
+
+    const deleteBtn = document.getElementById("deleteKatibaBtn");
+    const uploadBtn = document.getElementById("uploadKatibaBtn");
+    if (deleteBtn) {
+        deleteBtn.disabled = true;
+        deleteBtn.textContent = "⏳ Inafuta...";
+    }
+    if (uploadBtn) uploadBtn.disabled = true;
+
+    try {
+        const pathToRemove = currentKatibaDoc.storage_path || KATIBA_STORAGE_PATH;
+
+        const { error: storageError } = await db.storage
+            .from(KATIBA_BUCKET)
+            .remove([pathToRemove]);
+
+        if (storageError) {
+            throw storageError;
+        }
+
+        const { error: dbError } = await db
+            .from("group_documents")
+            .delete()
+            .eq("id", KATIBA_DOC_ID);
+
+        if (dbError) {
+            throw dbError;
+        }
+
+        currentKatibaDoc = null;
+        await loadKatibaFromSupabase();
+        syncKatibaPermissions();
+        alert("Katiba imefutwa kikamilifu.");
+    } catch (err) {
+        alert("Hitilafu wakati wa kufuta Katiba: " + err.message);
+    } finally {
+        if (deleteBtn) {
+            deleteBtn.disabled = false;
+            deleteBtn.textContent = "🗑️ Delete Katiba";
+        }
+        if (uploadBtn) uploadBtn.disabled = false;
+    }
+}
+
 function syncKatibaPermissions() {
     const isAdmin = Boolean(currentUser && currentUser.role === "admin");
     const katibaSection = document.getElementById("katibaSection");
     const adminControls = document.getElementById("adminKatibaControls");
     const fileInput = document.getElementById("katibaFileInput");
     const uploadBtn = document.getElementById("uploadKatibaBtn");
+   const deleteBtn = document.getElementById("deleteKatibaBtn");
 
     if (katibaSection) {
         katibaSection.style.display = currentUser ? "block" : "none";
@@ -241,6 +302,11 @@ function syncKatibaPermissions() {
     if (uploadBtn) {
         uploadBtn.disabled = !isAdmin;
     }
+   if (deleteBtn) {
+    const hasKatiba = Boolean(currentKatibaDoc && currentKatibaDoc.file_url);
+    deleteBtn.style.display = isAdmin && hasKatiba ? "inline-block" : "none";
+    deleteBtn.disabled = !isAdmin || !hasKatiba;
+}
 }
 
 /* =====================================
@@ -935,9 +1001,13 @@ function handleLogout() {
 
 document.addEventListener("DOMContentLoaded", () => {
     const uploadKatibaBtn = document.getElementById("uploadKatibaBtn");
+   const deleteKatibaBtn = document.getElementById("deleteKatibaBtn");
     if (uploadKatibaBtn) {
         uploadKatibaBtn.addEventListener("click", handleUploadOrUpdateKatiba);
     }
+   if (deleteKatibaBtn) {
+    deleteKatibaBtn.addEventListener("click", handleDeleteKatiba);
+}
     syncKatibaPermissions();
 });
 
