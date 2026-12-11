@@ -8,6 +8,11 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const membersContainer = document.getElementById("membersContainer");
 let membersData = {};
 let currentUser = null;
+let currentKatibaDoc = null;
+
+const KATIBA_DOC_ID = "katiba_kuu";
+const KATIBA_BUCKET = "katiba";
+const KATIBA_STORAGE_PATH = "katiba/katiba_ya_kikundi.pdf";
 
 /* =====================================
    FORMAT NUMBER
@@ -69,6 +74,172 @@ async function loadMembersFromSupabase() {
         console.error("Hitilafu wakati wa kusoma Supabase:", error.message);
         alert("Imeshindwa kuvuta data kutoka mtandaoni: " + error.message);
         initializeApp();
+    }
+}
+
+/* =====================================
+   KATIBA YA KIKUNDI (UPLOAD / UPDATE & READ-ONLY)
+===================================== */
+async function loadKatibaFromSupabase() {
+    const statusEl = document.getElementById("katibaStatusText");
+    const viewBtn = document.getElementById("viewKatibaBtn");
+    const previewBox = document.getElementById("katibaPreviewBox");
+    const frameEl = document.getElementById("katibaFrame");
+
+    try {
+        const { data, error } = await db
+            .from("group_documents")
+            .select("*")
+            .eq("id", KATIBA_DOC_ID)
+            .maybeSingle();
+
+        if (error) {
+            throw error;
+        }
+
+        currentKatibaDoc = data || null;
+
+        if (currentKatibaDoc && currentKatibaDoc.file_url) {
+            const updatedLabel = currentKatibaDoc.updated_at
+                ? new Date(currentKatibaDoc.updated_at).toLocaleDateString()
+                : "";
+
+            if (statusEl) {
+                statusEl.textContent =
+                    `Katiba inapatikana (Read-Only): ${currentKatibaDoc.file_name || "Katiba.pdf"}` +
+                    (updatedLabel ? ` • Imesasishwa: ${updatedLabel}` : "");
+            }
+
+            if (viewBtn) {
+                viewBtn.href = currentKatibaDoc.file_url;
+                viewBtn.style.display = "inline-block";
+            }
+
+            if (frameEl && previewBox) {
+                frameEl.src = `${currentKatibaDoc.file_url}#toolbar=0&navpanes=0`;
+                previewBox.style.display = "block";
+            }
+        } else {
+            if (statusEl) {
+                statusEl.textContent = "Katiba ya PDF bado haijapakiwa kwenye mfumo.";
+            }
+            if (viewBtn) {
+                viewBtn.href = "#";
+                viewBtn.style.display = "none";
+            }
+            if (frameEl) {
+                frameEl.src = "";
+            }
+            if (previewBox) {
+                previewBox.style.display = "none";
+            }
+        }
+    } catch (err) {
+        console.error("Hitilafu kuvuta Katiba:", err.message);
+        if (statusEl) {
+            statusEl.textContent = "Imeshindwa kupakia taarifa za Katiba kwa sasa.";
+        }
+    }
+}
+
+async function handleUploadOrUpdateKatiba() {
+    if (!currentUser || currentUser.role !== "admin") {
+        alert("Kupakia au kusasisha Katiba kunaruhusiwa kwa Admin pekee!");
+        return;
+    }
+
+    const fileInput = document.getElementById("katibaFileInput");
+    const uploadBtn = document.getElementById("uploadKatibaBtn");
+    const file = fileInput?.files?.[0];
+
+    if (!file) {
+        alert("Tafadhali chagua faili la PDF la Katiba kwanza.");
+        return;
+    }
+
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (!isPdf) {
+        alert("Tafadhali chagua faili la aina ya PDF pekee (.pdf).");
+        return;
+    }
+
+    const maxBytes = 10 * 1024 * 1024; // 10 MB
+    if (file.size > maxBytes) {
+        alert("Ukubwa wa faili la Katiba usizidi 10 MB.");
+        return;
+    }
+
+    if (uploadBtn) {
+        uploadBtn.disabled = true;
+        uploadBtn.textContent = "⏳ Inapakia...";
+    }
+
+    try {
+        const { error: uploadError } = await db.storage
+            .from(KATIBA_BUCKET)
+            .upload(KATIBA_STORAGE_PATH, file, {
+                contentType: "application/pdf",
+                upsert: true
+            });
+
+        if (uploadError) {
+            throw uploadError;
+        }
+
+        const { data: publicUrlData } = db.storage
+            .from(KATIBA_BUCKET)
+            .getPublicUrl(KATIBA_STORAGE_PATH);
+
+        const baseUrl = publicUrlData?.publicUrl || "";
+        const versionedUrl = baseUrl ? `${baseUrl}?v=${Date.now()}` : "";
+
+        const { error: dbError } = await db
+            .from("group_documents")
+            .upsert([{
+                id: KATIBA_DOC_ID,
+                title: "Katiba ya Kikundi",
+                file_name: file.name,
+                file_url: versionedUrl,
+                storage_path: KATIBA_STORAGE_PATH,
+                updated_at: new Date().toISOString(),
+                updated_by: currentUser.name || String(currentUser.id || "admin")
+            }]);
+
+        if (dbError) {
+            throw dbError;
+        }
+
+        if (fileInput) fileInput.value = "";
+        await loadKatibaFromSupabase();
+        alert("Katiba (PDF) imepakiwa / kusasishwa kikamilifu na sasa inaonekana kwa wanachama wote!");
+    } catch (err) {
+        alert("Hitilafu wakati wa kupakia Katiba: " + err.message);
+    } finally {
+        if (uploadBtn) {
+            uploadBtn.disabled = false;
+            uploadBtn.textContent = "⬆️ Upload / Update Katiba";
+        }
+    }
+}
+
+function syncKatibaPermissions() {
+    const isAdmin = Boolean(currentUser && currentUser.role === "admin");
+    const katibaSection = document.getElementById("katibaSection");
+    const adminControls = document.getElementById("adminKatibaControls");
+    const fileInput = document.getElementById("katibaFileInput");
+    const uploadBtn = document.getElementById("uploadKatibaBtn");
+
+    if (katibaSection) {
+        katibaSection.style.display = currentUser ? "block" : "none";
+    }
+    if (adminControls) {
+        adminControls.style.display = isAdmin ? "flex" : "none";
+    }
+    if (fileInput) {
+        fileInput.disabled = !isAdmin;
+    }
+    if (uploadBtn) {
+        uploadBtn.disabled = !isAdmin;
     }
 }
 
@@ -148,18 +319,20 @@ function createMembersCards() {
                         <div><label>Jamii Inayolipwa Leo (+)</label><input type="number" class="jamiiLipwa" value="0"></div>
                     </div>
 
-                    <button class="save-member" style="background-color: #10B981; color: white; border: none; padding: 8px 12px; cursor: pointer; border-radius: 4px; margin-top: 10px; width: 100%;">
+                    <button type="button" class="save-member" style="background-color: #10B981; color: white; border: none; padding: 8px 12px; cursor: pointer; border-radius: 4px; margin-top: 10px; width: 100%;">
                         💾 Funga & Hifadhi Supabase
                     </button>
 
                     <div class="loan-reset-actions" style="display: flex; gap: 6px; margin-top: 6px;">
                         <button
+                            type="button"
                             class="reset-loan-btn"
                             data-loan-type="shares"
                             style="flex: 1; background-color: #F59E0B; color: white; border: none; padding: 8px 10px; cursor: pointer; border-radius: 4px; font-size: 13px;">
                             🔄 Reset Mkopo Hisa
                         </button>
                         <button
+                            type="button"
                             class="reset-loan-btn"
                             data-loan-type="community"
                             style="flex: 1; background-color: #EF4444; color: white; border: none; padding: 8px 10px; cursor: pointer; border-radius: 4px; font-size: 13px;">
@@ -644,6 +817,7 @@ function initializeApp() {
     });
 
     updateDashboard();
+    loadKatibaFromSupabase();
     if (currentUser) {
         applyRolePermissions();
     }
@@ -691,6 +865,8 @@ function applyRolePermissions() {
     const isAdmin = currentUser && currentUser.role === "admin";
     const searchInput = document.getElementById("searchMember");
     const dashboardSection = document.querySelector(".dashboard-container");
+
+    syncKatibaPermissions();
 
     if (!isAdmin) {
         if (dashboardSection) dashboardSection.style.display = "none";
@@ -752,9 +928,18 @@ function applyRolePermissions() {
 
 function handleLogout() {
     currentUser = null;
+    syncKatibaPermissions();
     document.getElementById("loginSection").style.display = "block";
     document.getElementById("appSection").style.display = "none";
 }
+
+document.addEventListener("DOMContentLoaded", () => {
+    const uploadKatibaBtn = document.getElementById("uploadKatibaBtn");
+    if (uploadKatibaBtn) {
+        uploadKatibaBtn.addEventListener("click", handleUploadOrUpdateKatiba);
+    }
+    syncKatibaPermissions();
+});
 
 /* =====================================
    SAVE ALL DATA (FUNGA DATA ZOTE ZA LEO)
@@ -853,150 +1038,6 @@ async function saveAllData() {
         alert("Hitilafu wakati wa kuhifadhi data: " + err.message);
     }
 }
-
-/* =====================================
-   KATIBA YA KIKUNDI (UPLOAD / UPDATE & READ-ONLY)
-===================================== */
-let currentKatibaDoc = null;
-
-async function loadKatibaFromSupabase() {
-    const statusEl = document.getElementById("katibaStatusText");
-    const viewBtn = document.getElementById("viewKatibaBtn");
-    const previewBox = document.getElementById("katibaPreviewBox");
-    const frameEl = document.getElementById("katibaFrame");
-
-    try {
-        const { data, error } = await db
-            .from("group_documents")
-            .select("*")
-            .eq("id", "katiba_kuu")
-            .maybeSingle();
-
-        if (error) throw error;
-
-        currentKatibaDoc = data || null;
-
-        if (currentKatibaDoc && currentKatibaDoc.file_url) {
-            const updatedLabel = currentKatibaDoc.updated_at
-                ? new Date(currentKatibaDoc.updated_at).toLocaleDateString()
-                : "";
-
-            if (statusEl) {
-                statusEl.textContent = `Katiba inapatikana: ${currentKatibaDoc.file_name || "Katiba.pdf"}${updatedLabel ? ` (Imesasishwa: ${updatedLabel})` : ""}`;
-            }
-            if (viewBtn) {
-                viewBtn.href = currentKatibaDoc.file_url;
-                viewBtn.style.display = "inline-block";
-            }
-            if (frameEl && previewBox) {
-                frameEl.src = `${currentKatibaDoc.file_url}#toolbar=0`;
-                previewBox.style.display = "block";
-            }
-        } else {
-            if (statusEl) statusEl.textContent = "Katiba bado haijapakiwa kwenye mfumo.";
-            if (viewBtn) {
-                viewBtn.href = "#";
-                viewBtn.style.display = "none";
-            }
-            if (frameEl) frameEl.src = "";
-            if (previewBox) previewBox.style.display = "none";
-        }
-    } catch (err) {
-        console.error("Hitilafu kuvuta Katiba:", err.message);
-        if (statusEl) statusEl.textContent = "Imeshindwa kupakia taarifa za Katiba.";
-    }
-}
-
-async function handleUploadOrUpdateKatiba() {
-    if (!currentUser || currentUser.role !== "admin") {
-        alert("Kupakia au kusasisha Katiba kunaruhusiwa kwa Admin pekee!");
-        return;
-    }
-
-    const fileInput = document.getElementById("katibaFileInput");
-    const uploadBtn = document.getElementById("uploadKatibaBtn");
-    const file = fileInput?.files?.[0];
-
-    if (!file) {
-        alert("Tafadhali chagua faili la PDF la Katiba kwanza.");
-        return;
-    }
-
-    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-    if (!isPdf) {
-        alert("Tafadhali chagua faili la aina ya PDF pekee (.pdf).");
-        return;
-    }
-
-    if (uploadBtn) {
-        uploadBtn.disabled = true;
-        uploadBtn.textContent = "⏳ Inapakia...";
-    }
-
-    try {
-        // Tumia jina thabiti ili "update" ibadilishe au kuandika toleo jipya kwa mpangilio
-        const storagePath = "katiba/katiba_ya_kikundi.pdf";
-
-        const { error: uploadError } = await db.storage
-            .from("katiba")
-            .upload(storagePath, file, {
-                contentType: "application/pdf",
-                upsert: true
-            });
-
-        if (uploadError) throw uploadError;
-
-        const { data: publicUrlData } = db.storage
-            .from("katiba")
-            .getPublicUrl(storagePath);
-
-        const cleanUrl = publicUrlData?.publicUrl || "";
-        const versionedUrl = cleanUrl ? `${cleanUrl}?v=${Date.now()}` : "";
-
-        const { error: dbError } = await db
-            .from("group_documents")
-            .upsert([{
-                id: "katiba_kuu",
-                title: "Katiba ya Kikundi",
-                file_name: file.name,
-                file_url: versionedUrl,
-                updated_at: new Date().toISOString()
-            }]);
-
-        if (dbError) throw dbError;
-
-        if (fileInput) fileInput.value = "";
-        await loadKatibaFromSupabase();
-        alert("Katiba (PDF) imepakiwa / kusasishwa kikamilifu na sasa inaonekana kwa wanachama wote!");
-    } catch (err) {
-        alert("Hitilafu wakati wa kupakia Katiba: " + err.message);
-    } finally {
-        if (uploadBtn) {
-            uploadBtn.disabled = false;
-            uploadBtn.textContent = "⬆️ Upload / Update Katiba";
-        }
-    }
-}
-
-function syncKatibaPermissions() {
-    const isAdmin = Boolean(currentUser && currentUser.role === "admin");
-    const adminControls = document.getElementById("adminKatibaControls");
-    const fileInput = document.getElementById("katibaFileInput");
-    const uploadBtn = document.getElementById("uploadKatibaBtn");
-
-    if (adminControls) {
-        adminControls.style.display = isAdmin ? "flex" : "none";
-    }
-    if (fileInput) fileInput.disabled = !isAdmin;
-    if (uploadBtn) uploadBtn.disabled = !isAdmin;
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-    const uploadBtn = document.getElementById("uploadKatibaBtn");
-    if (uploadBtn) {
-        uploadBtn.addEventListener("click", handleUploadOrUpdateKatiba);
-    }
-});
 
 /* =====================================
    EXPORT EXCEL (EXPORT DATA ZOTE EXCEL)
