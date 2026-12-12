@@ -314,7 +314,7 @@ function syncKatibaPermissions() {
    ADD NEW MEMBER MODAL (ADMIN PEKEE)
 ===================================== */
 function findNextAvailableMemberId() {
-    for (let i = 1; i <= 120; i++) {
+    for (let i = 1; i <= 150; i++) {
         const memberId = String(i).padStart(3, "0");
         const existing = membersData[memberId] || {};
         const nameVal = (existing.name || "").trim();
