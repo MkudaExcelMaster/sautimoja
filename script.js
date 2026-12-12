@@ -311,6 +311,148 @@ function syncKatibaPermissions() {
 }
 
 /* =====================================
+   ADD NEW MEMBER MODAL (ADMIN PEKEE)
+===================================== */
+function findNextAvailableMemberId() {
+    for (let i = 1; i <= 120; i++) {
+        const memberId = String(i).padStart(3, "0");
+        const existing = membersData[memberId] || {};
+        const nameVal = (existing.name || "").trim();
+        const phoneVal = (existing.phone || "").trim();
+
+        const hasData =
+            Boolean(nameVal) ||
+            Boolean(phoneVal) ||
+            Number(existing.hisaAnzia || 0) > 0 ||
+            Number(existing.afya || 0) > 0 ||
+            Number(existing.jamii || 0) > 0 ||
+            Number(existing.mkopoHisa || 0) > 0 ||
+            Number(existing.mkopoJamii || 0) > 0;
+
+        if (!hasData) {
+            return memberId;
+        }
+    }
+    return null;
+}
+
+function openAddMemberFlow() {
+    if (!currentUser || currentUser.role !== "admin") {
+        alert("Kitendo cha kuongeza mwanachama kinaruhusiwa kwa Admin pekee!");
+        return;
+    }
+
+    const nextId = findNextAvailableMemberId();
+    if (!nextId) {
+        alert("Nafasi zote za wanachama (001–120) zimejaa.");
+        return;
+    }
+
+    const modal = document.getElementById("addMemberModal");
+    const idLabel = document.getElementById("modalNextMemberId");
+    const form = document.getElementById("addMemberForm");
+
+    if (form) form.reset();
+    if (idLabel) idLabel.textContent = nextId;
+    if (modal) {
+        modal.dataset.targetMemberId = nextId;
+        modal.style.display = "flex";
+    }
+
+    setTimeout(() => {
+        document.getElementById("newMemberName")?.focus();
+    }, 50);
+}
+
+function closeAddMemberModal() {
+    const modal = document.getElementById("addMemberModal");
+    if (modal) {
+        modal.style.display = "none";
+    }
+}
+
+async function saveNewMemberFromModal(event) {
+    event.preventDefault();
+
+    if (!currentUser || currentUser.role !== "admin") {
+        alert("Kitendo hiki kinaruhusiwa kwa Admin pekee!");
+        return;
+    }
+
+    const modal = document.getElementById("addMemberModal");
+    const memberId = modal?.dataset?.targetMemberId || findNextAvailableMemberId();
+    if (!memberId) {
+        alert("Hakuna nafasi ya mwanachama mpya iliyopatikana.");
+        return;
+    }
+
+    const name = document.getElementById("newMemberName")?.value.trim() || "";
+    const phone = document.getElementById("newMemberPhone")?.value.trim() || "";
+    const gender = document.getElementById("newMemberGender")?.value || "";
+    const dobRaw = document.getElementById("newMemberDob")?.value || "";
+    const guardian = document.getElementById("newMemberGuardian")?.value.trim() || "";
+    const hisaAnzia = Math.max(0, Number(document.getElementById("newMemberInitialShares")?.value || 0));
+
+    if (!name) {
+        alert("Tafadhali weka Jina Kamili la mwanachama.");
+        return;
+    }
+
+    const saveBtn = document.getElementById("saveNewMemberModalBtn");
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = "⏳ Inahifadhi...";
+    }
+
+    const rawId = parseInt(memberId, 10);
+    const existing = membersData[memberId] || {};
+
+    const payload = {
+        id: rawId,
+        name,
+        phone,
+        gender,
+        dob: dobRaw ? dobRaw : null,
+        guardian,
+        photo_url: existing.photo || "",
+        hisa_anzia: hisaAnzia,
+        afya_leo: 0,
+        jamii_leo: 0,
+        faini_1: 0,
+        faini_2: 0,
+        faini_3: 0,
+        faini_lipwa_leo: 0,
+        mkopo_hisa_mpya: 0,
+        hisa_inayolipwa_leo: 0,
+        mkopo_jamii_mpya: 0,
+        jamii_inayolipwa_leo: 0,
+        updated_at: new Date().toISOString()
+    };
+
+    try {
+        const { error } = await db.from("members").upsert([payload]);
+        if (error) throw error;
+
+        closeAddMemberModal();
+        await loadMembersFromSupabase();
+
+        const createdCard = document.querySelector(`[data-member="${memberId}"]`);
+        if (createdCard) {
+            createdCard.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+
+        alert(`Mwanachama mpya "${name}" (Namba ${memberId}) amehifadhiwa kikamilifu kwenye Supabase!`);
+    } catch (err) {
+        alert("Hitilafu wakati wa kuhifadhi mwanachama mpya: " + err.message);
+    } finally {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = "💾 Hifadhi Mwanachama Mpya";
+        }
+    }
+}
+
+/* =====================================
    CREATE MEMBERS CARDS (Kujenga Kadi 120)
 ===================================== */
 function createMembersCards() {
@@ -1194,13 +1336,21 @@ function applyRolePermissions() {
     const isAdmin = currentUser && currentUser.role === "admin";
     const searchInput = document.getElementById("searchMember");
     const dashboardSection = document.querySelector(".dashboard-container");
+    const addMemberBtn = document.getElementById("addMemberBtn");
 
     syncKatibaPermissions();
 
     if (!isAdmin) {
+        closeAddMemberModal();
         if (dashboardSection) dashboardSection.style.display = "none";
+        if (addMemberBtn) {
+            addMemberBtn.style.display = "none";
+            addMemberBtn.disabled = true;
+        }
 
-        document.querySelectorAll(".controls-container button").forEach(btn => btn.style.display = "none");
+        document.querySelectorAll(".controls-container button").forEach(btn => {
+            if (btn.id !== "addMemberBtn") btn.style.display = "none";
+        });
         document.querySelectorAll(".reset-field-btn, .reset-fines-btn, .reset-loan-btn").forEach(btn => {
             btn.style.display = "none";
             btn.disabled = true;
@@ -1231,6 +1381,10 @@ function applyRolePermissions() {
         });
     } else {
         if (dashboardSection) dashboardSection.style.display = "block";
+        if (addMemberBtn) {
+            addMemberBtn.style.display = "inline-block";
+            addMemberBtn.disabled = false;
+        }
 
         if (searchInput) {
             searchInput.disabled = false;
@@ -1257,6 +1411,7 @@ function applyRolePermissions() {
 
 function handleLogout() {
     currentUser = null;
+    closeAddMemberModal();
     syncKatibaPermissions();
     document.getElementById("loginSection").style.display = "block";
     document.getElementById("appSection").style.display = "none";
