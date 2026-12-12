@@ -124,7 +124,7 @@ body {
 
 .dashboard-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
     gap: 15px;
 }
 
@@ -137,6 +137,7 @@ body {
     display: flex;
     flex-direction: column;
     justify-content: center;
+    min-width: 0;
     transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -157,19 +158,31 @@ body {
     font-size: 1.15rem;
     color: #0f172a;
     font-weight: 700;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
-/* Color Coding for Specific Dash Cards */
-.dash-card:nth-child(7), /* Baki Mkopo Hisa */
-.dash-card:nth-child(10), /* Baki Mkopo Jamii */
-.dash-card:nth-child(13) { /* Jumla Madeni */
+/* Jumla ya Faini Lipwa (Malipo ya Faini) */
+.dash-card:has(#totalFinesPaid) {
+    border-left-color: #10b981;
+    background: #f0fdf4;
+}
+
+.dash-card:has(#totalFinesPaid) strong {
+    color: #047857;
+}
+
+/* Color Coding for Debt Cards (Salama dhidi ya kuongezeka kwa kadi) */
+.dash-card:has(#totalSharesBalance),
+.dash-card:has(#totalCommunityBalance),
+.dash-card:has(#totalDebt) {
     border-left-color: #ef4444;
     background: #fef2f2;
 }
 
-.dash-card:nth-child(7) strong,
-.dash-card:nth-child(10) strong,
-.dash-card:nth-child(13) strong {
+.dash-card:has(#totalSharesBalance) strong,
+.dash-card:has(#totalCommunityBalance) strong,
+.dash-card:has(#totalDebt) strong {
     color: #991b1b;
 }
 
@@ -401,15 +414,14 @@ body {
     }
 
     .dashboard-grid {
-        grid-template-columns: repeat(2, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .results-grid {
-        grid-template-columns: repeat(2, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .grid {
         grid-template-columns: 1fr;
     }
 }
-
