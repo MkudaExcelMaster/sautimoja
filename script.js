@@ -57,6 +57,7 @@ async function loadMembersFromSupabase() {
                     faini1: Number(row.faini_1 || 0),
                     faini2: Number(row.faini_2 || 0),
                     faini3: Number(row.faini_3 || 0),
+                    fainiLipwa: Number(row.faini_lipwa_leo || 0),
                     mkopoHisa: Number(row.mkopo_hisa_mpya || 0),
                     hisaLipwa: Number(row.hisa_inayolipwa_leo || 0),
                     mkopoJamii: Number(row.mkopo_jamii_mpya || 0),
@@ -288,7 +289,7 @@ function syncKatibaPermissions() {
     const adminControls = document.getElementById("adminKatibaControls");
     const fileInput = document.getElementById("katibaFileInput");
     const uploadBtn = document.getElementById("uploadKatibaBtn");
-   const deleteBtn = document.getElementById("deleteKatibaBtn");
+    const deleteBtn = document.getElementById("deleteKatibaBtn");
 
     if (katibaSection) {
         katibaSection.style.display = currentUser ? "block" : "none";
@@ -302,11 +303,11 @@ function syncKatibaPermissions() {
     if (uploadBtn) {
         uploadBtn.disabled = !isAdmin;
     }
-   if (deleteBtn) {
-    const hasKatiba = Boolean(currentKatibaDoc && currentKatibaDoc.file_url);
-    deleteBtn.style.display = isAdmin && hasKatiba ? "inline-block" : "none";
-    deleteBtn.disabled = !isAdmin || !hasKatiba;
-}
+    if (deleteBtn) {
+        const hasKatiba = Boolean(currentKatibaDoc && currentKatibaDoc.file_url);
+        deleteBtn.style.display = isAdmin && hasKatiba ? "inline-block" : "none";
+        deleteBtn.disabled = !isAdmin || !hasKatiba;
+    }
 }
 
 /* =====================================
@@ -379,6 +380,7 @@ function createMembersCards() {
                         <div><label>Faini I (+)</label><input type="number" class="faini1" value="0"></div>
                         <div><label>Faini II (+)</label><input type="number" class="faini2" value="0"></div>
                         <div><label>Faini III (+)</label><input type="number" class="faini3" value="0"></div>
+                        <div><label>Faini Inayolipwa Leo (-)</label><input type="number" class="fainiLipwa" value="0"></div>
                         <div><label>Mkopo Hisa Mpya (+)</label><input type="number" class="mkopoHisa" value="0"></div>
                         <div><label>Hisa Inayolipwa Leo (+)</label><input type="number" class="hisaLipwa" value="0"></div>
                         <div><label>Mkopo Jamii Mpya (+)</label><input type="number" class="mkopoJamii" value="0"></div>
@@ -387,6 +389,13 @@ function createMembersCards() {
 
                     <button type="button" class="save-member" style="background-color: #10B981; color: white; border: none; padding: 8px 12px; cursor: pointer; border-radius: 4px; margin-top: 10px; width: 100%;">
                         💾 Funga & Hifadhi Supabase
+                    </button>
+
+                    <button
+                        type="button"
+                        class="reset-fines-btn"
+                        style="width: 100%; background-color: #6366F1; color: white; border: none; padding: 8px 10px; cursor: pointer; border-radius: 4px; font-size: 13px; margin-top: 6px;">
+                        🔄 Reset Faini
                     </button>
 
                     <div class="loan-reset-actions" style="display: flex; gap: 6px; margin-top: 6px;">
@@ -420,6 +429,7 @@ membersContainer.addEventListener("input", (event) => {
     const card = event.target.closest(".member-card");
     if (!card) return;
     calculateMember(card);
+    updateDashboard();
 });
 
 membersContainer.addEventListener("change", (event) => {
@@ -439,6 +449,11 @@ membersContainer.addEventListener("click", (event) => {
         const card = event.target.closest(".member-card");
         const memberId = card.getAttribute("data-member");
         processTodayData(memberId);
+    } else if (event.target.closest(".reset-fines-btn")) {
+        const btn = event.target.closest(".reset-fines-btn");
+        const card = btn.closest(".member-card");
+        const memberId = card.getAttribute("data-member");
+        resetMemberFines(memberId);
     } else if (event.target.closest(".reset-loan-btn")) {
         const btn = event.target.closest(".reset-loan-btn");
         const card = btn.closest(".member-card");
@@ -447,6 +462,91 @@ membersContainer.addEventListener("click", (event) => {
         resetMemberLoan(memberId, loanType);
     }
 });
+
+/* =====================================
+   RESET FAINI & MALIPO YA FAINI (ADMIN PEKEE)
+===================================== */
+async function resetMemberFines(memberId) {
+    if (!currentUser || currentUser.role !== "admin") {
+        alert("Kitendo hiki kinaruhusiwa kwa Admin pekee!");
+        return;
+    }
+
+    const card = document.querySelector(`[data-member="${memberId}"]`);
+    if (!card) return;
+
+    const existing = membersData[memberId] || {};
+    const rawId = String(parseInt(memberId, 10));
+    const memberName = existing.name || `Mwanakikundi ${memberId}`;
+
+    const totalFinesRaw =
+        (existing.faini1 || 0) + (existing.faini2 || 0) + (existing.faini3 || 0) +
+        Number(card.querySelector(".faini1")?.value || 0) +
+        Number(card.querySelector(".faini2")?.value || 0) +
+        Number(card.querySelector(".faini3")?.value || 0);
+
+    const totalFinesPaid =
+        (existing.fainiLipwa || 0) + Number(card.querySelector(".fainiLipwa")?.value || 0);
+
+    const remainingFines = totalFinesRaw - totalFinesPaid;
+
+    const confirmMsg = remainingFines > 0
+        ? `ONYO: ${memberName} (${memberId}) bado ana faini inayobaki ya ${formatNumber(remainingFines)}.\n\nUna uhakika unataka ku-reset faini zote na malipo yake?`
+        : `Thibitisha ku-reset faini na rekodi ya malipo ya faini kwa ${memberName} (${memberId})?`;
+
+    if (!confirm(confirmMsg)) return;
+
+    const dobValue = card.querySelector(".member-birthdate")?.value;
+    const dob = dobValue ? dobValue : (existing.birthDate || null);
+
+    try {
+        const { error } = await db
+            .from("members")
+            .upsert([{
+                id: rawId,
+                name: card.querySelector(".member-name")?.value ?? existing.name ?? "",
+                phone: card.querySelector(".member-phone")?.value ?? existing.phone ?? "",
+                gender: card.querySelector(".member-gender")?.value ?? existing.gender ?? "",
+                dob,
+                guardian: card.querySelector(".member-mrithi")?.value ?? existing.mrithi ?? "",
+                photo_url: existing.photo || "",
+                hisa_anzia: existing.hisaAnzia || 0,
+                afya_leo: existing.afya || 0,
+                jamii_leo: existing.jamii || 0,
+                faini_1: 0,
+                faini_2: 0,
+                faini_3: 0,
+                faini_lipwa_leo: 0,
+                mkopo_hisa_mpya: existing.mkopoHisa || 0,
+                hisa_inayolipwa_leo: existing.hisaLipwa || 0,
+                mkopo_jamii_mpya: existing.mkopoJamii || 0,
+                jamii_inayolipwa_leo: existing.jamiiLipwa || 0,
+                updated_at: new Date().toISOString()
+            }]);
+
+        if (error) throw error;
+
+        membersData[memberId] = {
+            ...existing,
+            faini1: 0,
+            faini2: 0,
+            faini3: 0,
+            fainiLipwa: 0
+        };
+
+        ["faini1", "faini2", "faini3", "fainiLipwa"].forEach(cls => {
+            const el = card.querySelector("." + cls);
+            if (el) el.value = 0;
+        });
+
+        calculateMember(card);
+        updateDashboard();
+
+        alert(`Faini za ${memberName} (${memberId}) zime-reset kikamilifu!`);
+    } catch (err) {
+        alert("Hitilafu wakati wa ku-reset faini: " + err.message);
+    }
+}
 
 /* =====================================
    RESET MKOPO HISA AU JAMII (ADMIN PEKEE)
@@ -519,6 +619,7 @@ async function resetMemberLoan(memberId, loanType) {
                 faini_1: existing.faini1 || 0,
                 faini_2: existing.faini2 || 0,
                 faini_3: existing.faini3 || 0,
+                faini_lipwa_leo: existing.fainiLipwa || 0,
                 mkopo_hisa_mpya: nextMkopoHisa,
                 hisa_inayolipwa_leo: nextHisaLipwa,
                 mkopo_jamii_mpya: nextMkopoJamii,
@@ -587,6 +688,7 @@ async function saveBasicInfo(card) {
             faini_1: existing.faini1 || 0,
             faini_2: existing.faini2 || 0,
             faini_3: existing.faini3 || 0,
+            faini_lipwa_leo: existing.fainiLipwa || 0,
             mkopo_hisa_mpya: existing.mkopoHisa || 0,
             hisa_inayolipwa_leo: existing.hisaLipwa || 0,
             mkopo_jamii_mpya: existing.mkopoJamii || 0,
@@ -609,7 +711,7 @@ async function processTodayData(memberId) {
     const rawId = String(parseInt(memberId, 10));
 
     const existing = membersData[memberId] || {
-        hisaAnzia: 0, afya: 0, jamii: 0, faini1: 0, faini2: 0, faini3: 0,
+        hisaAnzia: 0, afya: 0, jamii: 0, faini1: 0, faini2: 0, faini3: 0, fainiLipwa: 0,
         mkopoHisa: 0, hisaLipwa: 0, mkopoJamii: 0, jamiiLipwa: 0
     };
 
@@ -619,6 +721,7 @@ async function processTodayData(memberId) {
     const leoFaini1 = Number(card.querySelector(".faini1")?.value || 0);
     const leoFaini2 = Number(card.querySelector(".faini2")?.value || 0);
     const leoFaini3 = Number(card.querySelector(".faini3")?.value || 0);
+    const leoFainiLipwa = Number(card.querySelector(".fainiLipwa")?.value || 0);
     const leoMkopoHisa = Number(card.querySelector(".mkopoHisa")?.value || 0);
     const leoHisaLipwa = Number(card.querySelector(".hisaLipwa")?.value || 0);
     const leoMkopoJamii = Number(card.querySelector(".mkopoJamii")?.value || 0);
@@ -631,6 +734,7 @@ async function processTodayData(memberId) {
         faini1: (existing.faini1 || 0) + leoFaini1,
         faini2: (existing.faini2 || 0) + leoFaini2,
         faini3: (existing.faini3 || 0) + leoFaini3,
+        fainiLipwa: (existing.fainiLipwa || 0) + leoFainiLipwa,
         mkopoHisa: (existing.mkopoHisa || 0) + leoMkopoHisa,
         hisaLipwa: (existing.hisaLipwa || 0) + leoHisaLipwa,
         mkopoJamii: (existing.mkopoJamii || 0) + leoMkopoJamii,
@@ -654,6 +758,7 @@ async function processTodayData(memberId) {
         faini_1: updatedDataLocal.faini1,
         faini_2: updatedDataLocal.faini2,
         faini_3: updatedDataLocal.faini3,
+        faini_lipwa_leo: updatedDataLocal.fainiLipwa,
         mkopo_hisa_mpya: updatedDataLocal.mkopoHisa,
         hisa_inayolipwa_leo: updatedDataLocal.hisaLipwa,
         mkopo_jamii_mpya: updatedDataLocal.mkopoJamii,
@@ -685,6 +790,7 @@ async function processTodayData(memberId) {
     card.querySelector(".faini1").value = 0;
     card.querySelector(".faini2").value = 0;
     card.querySelector(".faini3").value = 0;
+    card.querySelector(".fainiLipwa").value = 0;
     card.querySelector(".mkopoHisa").value = 0;
     card.querySelector(".hisaLipwa").value = 0;
     card.querySelector(".mkopoJamii").value = 0;
@@ -709,6 +815,7 @@ function calculateMember(card) {
     const leoF1 = Number(card.querySelector(".faini1")?.value || 0);
     const leoF2 = Number(card.querySelector(".faini2")?.value || 0);
     const leoF3 = Number(card.querySelector(".faini3")?.value || 0);
+    const leoFainiLipwa = Number(card.querySelector(".fainiLipwa")?.value || 0);
     const leoMkopoHisa = Number(card.querySelector(".mkopoHisa")?.value || 0);
     const leoHisaLipwa = Number(card.querySelector(".hisaLipwa")?.value || 0);
     const leoMkopoJamii = Number(card.querySelector(".mkopoJamii")?.value || 0);
@@ -717,7 +824,12 @@ function calculateMember(card) {
     const totalShares = (mData.hisaAnzia || 0) + leoHisaWiki;
     const totalHealth = (mData.afya || 0) + leoAfya;
     const totalCommunity = (mData.jamii || 0) + leoJamii;
-    const totalFines = (mData.faini1 || 0) + (mData.faini2 || 0) + (mData.faini3 || 0) + leoF1 + leoF2 + leoF3;
+
+    const totalFinesRaw =
+        (mData.faini1 || 0) + (mData.faini2 || 0) + (mData.faini3 || 0) +
+        leoF1 + leoF2 + leoF3;
+    const totalFinesPaid = (mData.fainiLipwa || 0) + leoFainiLipwa;
+    const totalFines = totalFinesRaw - totalFinesPaid;
 
     const mkopoHisaVal = (mData.mkopoHisa || 0) + leoMkopoHisa;
     const hisaLipwaVal = (mData.hisaLipwa || 0) + leoHisaLipwa;
@@ -764,6 +876,7 @@ function updateDashboard() {
         const leoF1 = card ? Number(card.querySelector(".faini1")?.value || 0) : 0;
         const leoF2 = card ? Number(card.querySelector(".faini2")?.value || 0) : 0;
         const leoF3 = card ? Number(card.querySelector(".faini3")?.value || 0) : 0;
+        const leoFainiLipwa = card ? Number(card.querySelector(".fainiLipwa")?.value || 0) : 0;
         const leoMkopoHisa = card ? Number(card.querySelector(".mkopoHisa")?.value || 0) : 0;
         const leoHisaLipwa = card ? Number(card.querySelector(".hisaLipwa")?.value || 0) : 0;
         const leoMkopoJamii = card ? Number(card.querySelector(".mkopoJamii")?.value || 0) : 0;
@@ -773,7 +886,11 @@ function updateDashboard() {
         health += (mData.afya || 0) + leoAfya;
         rawCommunity += (mData.jamii || 0) + leoJamii;
 
-        fines += (mData.faini1 || 0) + (mData.faini2 || 0) + (mData.faini3 || 0) + leoF1 + leoF2 + leoF3;
+        const memberFinesRaw =
+            (mData.faini1 || 0) + (mData.faini2 || 0) + (mData.faini3 || 0) +
+            leoF1 + leoF2 + leoF3;
+        const memberFinesPaid = (mData.fainiLipwa || 0) + leoFainiLipwa;
+        fines += memberFinesRaw - memberFinesPaid;
 
         loanShares += (mData.mkopoHisa || 0) + leoMkopoHisa;
         sharesPaid += (mData.hisaLipwa || 0) + leoHisaLipwa;
@@ -841,6 +958,7 @@ function savePhoto(event, memberId) {
             faini_1: existing.faini1 || 0,
             faini_2: existing.faini2 || 0,
             faini_3: existing.faini3 || 0,
+            faini_lipwa_leo: existing.fainiLipwa || 0,
             mkopo_hisa_mpya: existing.mkopoHisa || 0,
             hisa_inayolipwa_leo: existing.hisaLipwa || 0,
             mkopo_jamii_mpya: existing.mkopoJamii || 0,
@@ -938,7 +1056,7 @@ function applyRolePermissions() {
         if (dashboardSection) dashboardSection.style.display = "none";
 
         document.querySelectorAll(".controls-container button").forEach(btn => btn.style.display = "none");
-        document.querySelectorAll(".reset-loan-btn").forEach(btn => {
+        document.querySelectorAll(".reset-fines-btn, .reset-loan-btn").forEach(btn => {
             btn.style.display = "none";
             btn.disabled = true;
         });
@@ -981,7 +1099,7 @@ function applyRolePermissions() {
             calculateMember(card);
         });
 
-        document.querySelectorAll(".reset-loan-btn").forEach(btn => {
+        document.querySelectorAll(".reset-fines-btn, .reset-loan-btn").forEach(btn => {
             btn.style.display = "inline-block";
             btn.disabled = false;
         });
@@ -1001,13 +1119,13 @@ function handleLogout() {
 
 document.addEventListener("DOMContentLoaded", () => {
     const uploadKatibaBtn = document.getElementById("uploadKatibaBtn");
-   const deleteKatibaBtn = document.getElementById("deleteKatibaBtn");
+    const deleteKatibaBtn = document.getElementById("deleteKatibaBtn");
     if (uploadKatibaBtn) {
         uploadKatibaBtn.addEventListener("click", handleUploadOrUpdateKatiba);
     }
-   if (deleteKatibaBtn) {
-    deleteKatibaBtn.addEventListener("click", handleDeleteKatiba);
-}
+    if (deleteKatibaBtn) {
+        deleteKatibaBtn.addEventListener("click", handleDeleteKatiba);
+    }
     syncKatibaPermissions();
 });
 
@@ -1031,6 +1149,7 @@ async function saveAllData() {
             const leoF1 = Number(card.querySelector(".faini1")?.value || 0);
             const leoF2 = Number(card.querySelector(".faini2")?.value || 0);
             const leoF3 = Number(card.querySelector(".faini3")?.value || 0);
+            const leoFainiLipwa = Number(card.querySelector(".fainiLipwa")?.value || 0);
             const leoMkopoHisa = Number(card.querySelector(".mkopoHisa")?.value || 0);
             const leoHisaLipwa = Number(card.querySelector(".hisaLipwa")?.value || 0);
             const leoMkopoJamii = Number(card.querySelector(".mkopoJamii")?.value || 0);
@@ -1038,7 +1157,7 @@ async function saveAllData() {
 
             const hasFinancialInput =
                 leoHisa !== 0 || leoAfya !== 0 || leoJamii !== 0 ||
-                leoF1 !== 0 || leoF2 !== 0 || leoF3 !== 0 ||
+                leoF1 !== 0 || leoF2 !== 0 || leoF3 !== 0 || leoFainiLipwa !== 0 ||
                 leoMkopoHisa !== 0 || leoHisaLipwa !== 0 ||
                 leoMkopoJamii !== 0 || leoJamiiLipwa !== 0;
 
@@ -1066,6 +1185,7 @@ async function saveAllData() {
                 faini1: (existing.faini1 || 0) + leoF1,
                 faini2: (existing.faini2 || 0) + leoF2,
                 faini3: (existing.faini3 || 0) + leoF3,
+                fainiLipwa: (existing.fainiLipwa || 0) + leoFainiLipwa,
                 mkopoHisa: (existing.mkopoHisa || 0) + leoMkopoHisa,
                 hisaLipwa: (existing.hisaLipwa || 0) + leoHisaLipwa,
                 mkopoJamii: (existing.mkopoJamii || 0) + leoMkopoJamii,
@@ -1086,6 +1206,7 @@ async function saveAllData() {
                 faini_1: updatedDataLocal.faini1,
                 faini_2: updatedDataLocal.faini2,
                 faini_3: updatedDataLocal.faini3,
+                faini_lipwa_leo: updatedDataLocal.fainiLipwa,
                 mkopo_hisa_mpya: updatedDataLocal.mkopoHisa,
                 hisa_inayolipwa_leo: updatedDataLocal.hisaLipwa,
                 mkopo_jamii_mpya: updatedDataLocal.mkopoJamii,
@@ -1130,7 +1251,8 @@ async function exportExcel() {
             { header: "Hisa Anzia", key: "hisa_anzia", width: 15 },
             { header: "Afya", key: "afya_leo", width: 15 },
             { header: "Jamii", key: "jamii_leo", width: 15 },
-            { header: "Faini Total", key: "faini_total", width: 15 },
+            { header: "Faini Iliyolipwa", key: "faini_lipwa", width: 15 },
+            { header: "Faini Zilizobaki", key: "faini_total", width: 15 },
             { header: "Mkopo Hisa Mpya", key: "mkopo_hisa", width: 18 },
             { header: "Hisa Iliyolipwa", key: "hisa_lipwa", width: 18 },
             { header: "Mkopo Jamii Mpya", key: "mkopo_jamii", width: 18 },
@@ -1140,6 +1262,9 @@ async function exportExcel() {
         document.querySelectorAll(".member-card").forEach(card => {
             const memberId = card.getAttribute("data-member");
             const mData = membersData[memberId] || {};
+            const fainiLipwa = mData.fainiLipwa || 0;
+            const fainiZilizobaki =
+                ((mData.faini1 || 0) + (mData.faini2 || 0) + (mData.faini3 || 0)) - fainiLipwa;
 
             worksheet.addRow({
                 id: memberId,
@@ -1149,7 +1274,8 @@ async function exportExcel() {
                 hisa_anzia: mData.hisaAnzia || 0,
                 afya_leo: mData.afya || 0,
                 jamii_leo: mData.jamii || 0,
-                faini_total: (mData.faini1 || 0) + (mData.faini2 || 0) + (mData.faini3 || 0),
+                faini_lipwa: fainiLipwa,
+                faini_total: fainiZilizobaki,
                 mkopo_hisa: mData.mkopoHisa || 0,
                 hisa_lipwa: mData.hisaLipwa || 0,
                 mkopo_jamii: mData.mkopoJamii || 0,
