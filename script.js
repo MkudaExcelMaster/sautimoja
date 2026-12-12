@@ -364,6 +364,7 @@ function createMembersCards() {
                         <p>Afya: <span class="resultHealth">0</span></p>
                         <p>Jamii: <span class="resultCommunity">0</span></p>
                         <p>Faini Zote: <span class="resultFines">0</span></p>
+                        <p>Faini Zilizolipwa: <span class="resultFinesPaid">0</span></p>
                         <p>Deni la Mkopo Hisa: <span class="resultDebtShares">0</span></p>
                         <p>Deni la Mkopo Jamii: <span class="resultDebtCommunity">0</span></p>
                         <p>Mikopo Yote: <span class="resultLoans">0</span></p>
@@ -852,6 +853,7 @@ function calculateMember(card) {
     setRes("resultHealth", totalHealth);
     setRes("resultCommunity", totalCommunity);
     setRes("resultFines", totalFines);
+    setRes("resultFinesPaid", totalFinesPaid);
     setRes("resultDebtShares", debtShares);
     setRes("resultDebtCommunity", debtCommunity);
     setRes("resultLoans", totalLoans);
@@ -863,7 +865,7 @@ function calculateMember(card) {
    DASHBOARD KUU
 ===================================== */
 function updateDashboard() {
-    let rawShares = 0, health = 0, rawCommunity = 0, fines = 0;
+    let rawShares = 0, health = 0, rawCommunity = 0, fines = 0, finesPaid = 0;
     let loanShares = 0, sharesPaid = 0, loanCommunity = 0, communityPaid = 0;
 
     Object.keys(membersData).forEach(memberId => {
@@ -890,6 +892,7 @@ function updateDashboard() {
             (mData.faini1 || 0) + (mData.faini2 || 0) + (mData.faini3 || 0) +
             leoF1 + leoF2 + leoF3;
         const memberFinesPaid = (mData.fainiLipwa || 0) + leoFainiLipwa;
+        finesPaid += memberFinesPaid;
         fines += memberFinesRaw - memberFinesPaid;
 
         loanShares += (mData.mkopoHisa || 0) + leoMkopoHisa;
@@ -916,6 +919,7 @@ function updateDashboard() {
     setDash("totalHealth", health);
     setDash("totalCommunity", activeCommunity);
     setDash("totalFines", fines);
+    setDash("totalFinesPaid", finesPaid);
 
     setDash("totalLoanShares", loanShares);
     setDash("totalSharesPaid", sharesPaid);
