@@ -392,6 +392,30 @@ function createMembersCards() {
                         💾 Funga & Hifadhi Supabase
                     </button>
 
+                    <div class="field-reset-actions" style="display: flex; gap: 6px; margin-top: 6px;">
+                        <button
+                            type="button"
+                            class="reset-field-btn"
+                            data-reset-field="shares"
+                            style="flex: 1; background-color: #0284C7; color: white; border: none; padding: 8px 6px; cursor: pointer; border-radius: 4px; font-size: 12px;">
+                            🔄 Reset Hisa
+                        </button>
+                        <button
+                            type="button"
+                            class="reset-field-btn"
+                            data-reset-field="health"
+                            style="flex: 1; background-color: #0D9488; color: white; border: none; padding: 8px 6px; cursor: pointer; border-radius: 4px; font-size: 12px;">
+                            🔄 Reset Afya
+                        </button>
+                        <button
+                            type="button"
+                            class="reset-field-btn"
+                            data-reset-field="community"
+                            style="flex: 1; background-color: #7C3AED; color: white; border: none; padding: 8px 6px; cursor: pointer; border-radius: 4px; font-size: 12px;">
+                            🔄 Reset Jamii
+                        </button>
+                    </div>
+
                     <button
                         type="button"
                         class="reset-fines-btn"
@@ -450,6 +474,12 @@ membersContainer.addEventListener("click", (event) => {
         const card = event.target.closest(".member-card");
         const memberId = card.getAttribute("data-member");
         processTodayData(memberId);
+    } else if (event.target.closest(".reset-field-btn")) {
+        const btn = event.target.closest(".reset-field-btn");
+        const card = btn.closest(".member-card");
+        const memberId = card.getAttribute("data-member");
+        const resetField = btn.getAttribute("data-reset-field");
+        resetMemberField(memberId, resetField);
     } else if (event.target.closest(".reset-fines-btn")) {
         const btn = event.target.closest(".reset-fines-btn");
         const card = btn.closest(".member-card");
@@ -463,6 +493,117 @@ membersContainer.addEventListener("click", (event) => {
         resetMemberLoan(memberId, loanType);
     }
 });
+
+/* =====================================
+   RESET HISA, AFYA AU JAMII (ADMIN PEKEE)
+===================================== */
+async function resetMemberField(memberId, fieldType) {
+    if (!currentUser || currentUser.role !== "admin") {
+        alert("Kitendo hiki kinaruhusiwa kwa Admin pekee!");
+        return;
+    }
+
+    const fieldMap = {
+        shares: {
+            label: "Hisa Zote",
+            currentValue: (existing, card) =>
+                (existing.hisaAnzia || 0) + Number(card.querySelector(".hisaWiki")?.value || 0),
+            stateKey: "hisaAnzia",
+            dbColumn: "hisa_anzia",
+            inputSelector: ".hisaWiki",
+            disabledInputSelector: ".hisaAnzia"
+        },
+        health: {
+            label: "Afya",
+            currentValue: (existing, card) =>
+                (existing.afya || 0) + Number(card.querySelector(".afya")?.value || 0),
+            stateKey: "afya",
+            dbColumn: "afya_leo",
+            inputSelector: ".afya",
+            disabledInputSelector: null
+        },
+        community: {
+            label: "Jamii",
+            currentValue: (existing, card) =>
+                (existing.jamii || 0) + Number(card.querySelector(".jamii")?.value || 0),
+            stateKey: "jamii",
+            dbColumn: "jamii_leo",
+            inputSelector: ".jamii",
+            disabledInputSelector: null
+        }
+    };
+
+    const config = fieldMap[fieldType];
+    if (!config) {
+        console.warn("Aina ya reset haijatambuliwa:", fieldType);
+        return;
+    }
+
+    const card = document.querySelector(`[data-member="${memberId}"]`);
+    if (!card) return;
+
+    const existing = membersData[memberId] || {};
+    const rawId = String(parseInt(memberId, 10));
+    const memberName = existing.name || `Mwanakikundi ${memberId}`;
+    const currentAmount = config.currentValue(existing, card);
+
+    const confirmed = confirm(
+        `Thibitisha ku-reset ${config.label} (sasa: ${formatNumber(currentAmount)}) kwa ${memberName} (${memberId})?`
+    );
+    if (!confirmed) return;
+
+    const dobValue = card.querySelector(".member-birthdate")?.value;
+    const dob = dobValue ? dobValue : (existing.birthDate || null);
+
+    const payload = {
+        id: rawId,
+        name: card.querySelector(".member-name")?.value ?? existing.name ?? "",
+        phone: card.querySelector(".member-phone")?.value ?? existing.phone ?? "",
+        gender: card.querySelector(".member-gender")?.value ?? existing.gender ?? "",
+        dob,
+        guardian: card.querySelector(".member-mrithi")?.value ?? existing.mrithi ?? "",
+        photo_url: existing.photo || "",
+        hisa_anzia: existing.hisaAnzia || 0,
+        afya_leo: existing.afya || 0,
+        jamii_leo: existing.jamii || 0,
+        faini_1: existing.faini1 || 0,
+        faini_2: existing.faini2 || 0,
+        faini_3: existing.faini3 || 0,
+        faini_lipwa_leo: existing.fainiLipwa || 0,
+        mkopo_hisa_mpya: existing.mkopoHisa || 0,
+        hisa_inayolipwa_leo: existing.hisaLipwa || 0,
+        mkopo_jamii_mpya: existing.mkopoJamii || 0,
+        jamii_inayolipwa_leo: existing.jamiiLipwa || 0,
+        updated_at: new Date().toISOString()
+    };
+
+    payload[config.dbColumn] = 0;
+
+    try {
+        const { error } = await db.from("members").upsert([payload]);
+        if (error) throw error;
+
+        membersData[memberId] = {
+            ...existing,
+            [config.stateKey]: 0
+        };
+
+        const inputEl = card.querySelector(config.inputSelector);
+        if (inputEl) inputEl.value = 0;
+
+        if (config.disabledInputSelector) {
+            const disabledEl = card.querySelector(config.disabledInputSelector);
+            if (disabledEl) disabledEl.value = 0;
+        }
+
+        calculateMember(card);
+        updateDashboard();
+
+        alert(`${config.label} ya ${memberName} (${memberId}) ime-reset kikamilifu!`);
+    } catch (err) {
+        alert(`Hitilafu wakati wa ku-reset ${config.label}: ` + err.message);
+    }
+}
 
 /* =====================================
    RESET FAINI & MALIPO YA FAINI (ADMIN PEKEE)
@@ -1060,7 +1201,7 @@ function applyRolePermissions() {
         if (dashboardSection) dashboardSection.style.display = "none";
 
         document.querySelectorAll(".controls-container button").forEach(btn => btn.style.display = "none");
-        document.querySelectorAll(".reset-fines-btn, .reset-loan-btn").forEach(btn => {
+        document.querySelectorAll(".reset-field-btn, .reset-fines-btn, .reset-loan-btn").forEach(btn => {
             btn.style.display = "none";
             btn.disabled = true;
         });
@@ -1103,7 +1244,7 @@ function applyRolePermissions() {
             calculateMember(card);
         });
 
-        document.querySelectorAll(".reset-fines-btn, .reset-loan-btn").forEach(btn => {
+        document.querySelectorAll(".reset-field-btn, .reset-fines-btn, .reset-loan-btn").forEach(btn => {
             btn.style.display = "inline-block";
             btn.disabled = false;
         });
